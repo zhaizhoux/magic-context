@@ -663,6 +663,7 @@ export function formatBlock(block: ChunkBlock): string {
 }
 
 export function extractCommitHashes(text: string): string[] {
+    if (!COMMIT_VERB_PATTERN.test(text)) return [];
     const hashes: string[] = [];
     const seen = new Set<string>();
     for (const match of text.matchAll(createCommitHashExtractPattern())) {
@@ -680,7 +681,7 @@ export function compactTextForSummary(
     role: string,
 ): { text: string; commitHashes: string[] } {
     const commitHashes = role === "assistant" ? extractCommitHashes(text) : [];
-    if (commitHashes.length === 0 || !COMMIT_VERB_PATTERN.test(text)) {
+    if (commitHashes.length === 0) {
         return { text, commitHashes };
     }
 

@@ -175,4 +175,20 @@ describe("detectRecentCommit", () => {
 		];
 		expect(detectRecentCommit(messages)).toBe(true);
 	});
+
+	it("rejects path-embedded hex, decimal numbers, and commit ranges even with a commit verb", () => {
+		expect(
+			detectRecentCommit([
+				assistant("Committed after opening scratch/run-1a2b3c4/report.txt."),
+			]),
+		).toBe(false);
+		expect(
+			detectRecentCommit([
+				assistant("Committed after 1234567 tokens on 20261224."),
+			]),
+		).toBe(false);
+		expect(
+			detectRecentCommit([assistant("Committed range 7654abc..8765bcd.")]),
+		).toBe(false);
+	});
 });

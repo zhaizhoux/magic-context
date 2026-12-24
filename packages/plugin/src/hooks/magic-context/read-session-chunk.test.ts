@@ -24,6 +24,7 @@ import {
     withRawMessageProvider,
     withRawSessionMessageCache,
 } from "./read-session-chunk";
+import { compactTextForSummary } from "./read-session-formatting";
 import type { RawMessage } from "./read-session-raw";
 
 const tempDirs: string[] = [];
@@ -524,6 +525,83 @@ describe("readSessionChunk", () => {
         expect(chunk.text).toContain("[2-3] A: commits: 4301a084, 7e80a1a7");
         expect(chunk.text).not.toContain("`4301a084`");
         expect(chunk.text).not.toContain("`7e80a1a7`");
+    });
+
+    it("leaves path hex, plain numbers, ranges, and bare hashes intact without false commit labels", () => {
+        expect(
+            compactTextForSummary("Opened scratch/run-1a2b3c4/report.txt.", "assistant"),
+        ).toEqual({
+            text: "Opened scratch/run-1a2b3c4/report.txt.",
+            commitHashes: [],
+        });
+
+        const pathAndCommit = compactTextForSummary(
+            "Opened scratch/run-1a2b3c4/report.txt and committed 7654abc.",
+            "assistant",
+        );
+        expect(pathAndCommit.commitHashes).toEqual(["7654abc"]);
+        expect(pathAndCommit.text).toContain("scratch/run-1a2b3c4/report.txt");
+        expect(pathAndCommit.text).not.toContain("7654abc");
+
+        const numbersAndCommit = compactTextForSummary(
+            "Committed 7654abc after 1234567 tokens on 20261224.",
+            "assistant",
+        );
+        expect(numbersAndCommit.commitHashes).toEqual(["7654abc"]);
+        expect(numbersAndCommit.text).toContain("1234567");
+        expect(numbersAndCommit.text).toContain("20261224");
+        expect(numbersAndCommit.text).not.toContain("7654abc");
+
+        expect(compactTextForSummary("Committed range 7654abc..8765bcd.", "assistant")).toEqual({
+            text: "Committed range 7654abc..8765bcd.",
+            commitHashes: [],
+        });
+        expect(compactTextForSummary("Committed range `7654abc..8765bcd`.", "assistant")).toEqual({
+            text: "Committed range `7654abc..8765bcd`.",
+            commitHashes: [],
+        });
+
+        const separatedVerb = compactTextForSummary(
+            "Committed the parser fix and the tests, see 7654abc.",
+            "assistant",
+        );
+        expect(separatedVerb.commitHashes).toEqual(["7654abc"]);
+
+        expect(compactTextForSummary("See 7654abc for details.", "assistant")).toEqual({
+            text: "See 7654abc for details.",
+            commitHashes: [],
+        });
+    });
+
+    it("does not raise commitClusterCount for bare hashes, path hex, or plain numbers without a real commit", () => {
+        useTempDataHome("read-session-no-false-clusters-");
+        createOpenCodeDbWithMessages("ses-no-false-clusters", [
+            { id: "m-1", role: "user", part: { type: "text", text: "check the report" } },
+            {
+                id: "m-2",
+                role: "assistant",
+                part: { type: "text", text: "Opened scratch/run-1a2b3c4/report.txt." },
+            },
+            { id: "m-3", role: "user", part: { type: "text", text: "anything else?" } },
+            {
+                id: "m-4",
+                role: "assistant",
+                part: { type: "text", text: "See 7654abc after 1234567 tokens on 20261224." },
+            },
+            { id: "m-5", role: "user", part: { type: "text", text: "check range" } },
+            {
+                id: "m-6",
+                role: "assistant",
+                part: { type: "text", text: "Committed range 7654abc..8765bcd." },
+            },
+        ]);
+
+        const chunk = readSessionChunk("ses-no-false-clusters", 10_000, 1);
+
+        expect(chunk.commitClusterCount).toBe(0);
+        expect(chunk.text).not.toContain("commits:");
+        expect(chunk.text).toContain("scratch/run-1a2b3c4/report.txt");
+        expect(chunk.text).toContain("7654abc..8765bcd");
     });
 
     describe("getProtectedTailStartOrdinal", () => {

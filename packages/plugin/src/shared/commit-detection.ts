@@ -11,15 +11,27 @@
 // All three sites look for a short git hash AND a commit-related word in the
 // SAME assistant text part — the pairing is what keeps false positives low.
 
-/** A short git hash: 7-12 hex chars (git's default abbreviated hash is 7).
- *  6 was too loose — more random-hex false positives. */
-const HASH_HEX = "[0-9a-f]{7,12}";
+/** A short git hash: 7-12 hex chars with at least one a-f letter (git's default
+ *  abbreviated hash is 7). 6 was too loose, and requiring a-f excludes plain
+ *  decimal numbers like token counts or YYYYMMDD dates. */
+const HASH_HEX = "(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{7,12}";
+
+/**
+ * Standalone token boundaries: nothing joins the hash to a path, identifier,
+ * range, or file extension — no letter, digit, `_`, `-`, `/`, `\`, `@`, `#`,
+ * or `.` directly before it, and none of those directly after it except a
+ * sentence-ending full stop `.` (followed by end-of-string, whitespace, or a
+ * closing quote/bracket).
+ */
+const BEFORE_HASH_BOUNDARY = "(?<![a-z0-9_\\-/\\\\@#.])";
+const AFTER_HASH_BOUNDARY = "(?![a-z0-9_\\-/\\\\@#])(?!\\.(?![\\s\"')\\]}]|$))";
+const STANDALONE_HASH = `${BEFORE_HASH_BOUNDARY}${HASH_HEX}${AFTER_HASH_BOUNDARY}`;
 
 /**
  * Boolean hash test. Non-global (stateless), so this single instance is safe to
  * reuse with `.test()` across call sites — only `/g` regexes carry `lastIndex`.
  */
-export const COMMIT_HASH_TEST_PATTERN = new RegExp(`\\b${HASH_HEX}\\b`, "i");
+export const COMMIT_HASH_TEST_PATTERN = new RegExp(STANDALONE_HASH, "i");
 
 /**
  * Commit-ACTION verbs, with common inflections, each fully word-boundary-anchored
@@ -49,5 +61,9 @@ export function textMentionsRecentCommit(text: string): boolean {
  * bulletproof against accidental `.exec()` reuse across callers.
  */
 export function createCommitHashExtractPattern(): RegExp {
-    return new RegExp(`\`?\\b(${HASH_HEX})\\b\`?`, "gi");
+    // Only consume backticks when a matched pair wraps the standalone hash.
+    return new RegExp(
+        `(?:\`(?=${HASH_HEX}${AFTER_HASH_BOUNDARY}\`))?(${STANDALONE_HASH})(?:(?<=\`[0-9a-f]{7,12})\`)?`,
+        "gi",
+    );
 }
